@@ -12,7 +12,7 @@
 
 We developed a proof-of-concept system that answers natural-language questions over IEA's PIRLS 2021 documentation. It uses Retrieval-Augmented Generation (RAG) with open-weight language models that run entirely on local hardware, enabling an organization to apply AI to its own documents without transmitting data to an external server. The prototype satisfies the three requirements identified by our staff survey: data privacy, transparent source attribution, and a web interface.
 
-The principal finding is that retrieval quality, not pipeline complexity, determines answer quality. We conducted a controlled benchmark of 195 question–answer pairs scored by a single LLM judge held constant across every run. The largest gains arose from improving how documents are retrieved rather than from adding a more sophisticated "agentic" reasoning pipeline:
+The principal finding is that retrieval quality, not pipeline complexity, determines answer quality. We conducted a controlled benchmark of 195 question-answer pairs scored by a single LLM judge held constant across every run. The largest gains arose from improving how documents are retrieved rather than from adding a more sophisticated "agentic" reasoning pipeline:
 
 | Lever | Answer correctness | Cost |
 |---|---|---|
@@ -62,7 +62,7 @@ Beyond these, the project establishes a foundation for later AI applications at 
 This report makes five contributions.
 
 1. The design and implementation of two locally-hosted RAG pipelines, a Basic single-pass system and an Advanced multi-step (agentic) variant, built on a common open-source stack of LangChain, LangGraph, Chroma, and Ollama.
-2. A PIRLS 2021 evaluation set that combines human-authored and LLM-generated question–answer pairs, with explicit provenance tagging and a characterization of its cognitive coverage (§4.4).
+2. A PIRLS 2021 evaluation set that combines human-authored and LLM-generated question-answer pairs, with explicit provenance tagging and a characterization of its cognitive coverage (§4.4).
 3. A controlled evaluation, with the judge held constant, across four LLM-graded metrics plus a judge-free retrieval check, reporting end-to-end latency on workstation-class laptop hardware.
 4. A systematic improvement study that isolates the levers driving answer quality (reranking, hybrid retrieval, generator choice, and chunking), together with a value-added ablation that quantifies what retrieval and generation each contribute.
 5. A stage-level error analysis that explains why the advanced pipeline underperformed, and a production recommendation grounded in the results.
@@ -87,13 +87,13 @@ This section describes the techniques on which the remainder of the report depen
 
 Without an external source of information, a language model answers from the parameters it acquired during training. For a corpus such as PIRLS, this is inadequate since the model may not have encountered the documents during training, so a confident answer cannot be verified. Retrieval-Augmented Generation (Lewis et al., 2020) addresses this limitation. Rather than relying on the model's recall, it supplies the relevant source passages to the model at the time of answering, so that the model operates on text that is explicitly available to it and every claim can be traced to a document.
 
-The method operates in two phases. The first is performed once, before any question is posed. Each document is divided into chunks of a few hundred words, and every chunk is processed by an embedding model that converts it into a vector — a sequence of numbers positioned such that passages with similar content occupy nearby regions of a high-dimensional space. These vectors are stored in a vector store (here, Chroma). The second phase occurs at query time. The question is embedded by the same model, and the system compares the question's vector against each chunk's vector using cosine similarity, the cosine of the angle between them:
+The method operates in two phases. The first is performed once, before any question is posed. Each document is divided into chunks of a few hundred words, and every chunk is processed by an embedding model that converts it into a vector, a sequence of numbers positioned such that passages with similar content occupy nearby regions of a high-dimensional space. These vectors are stored in a vector store (here, Chroma). The second phase occurs at query time. The question is embedded by the same model, and the system compares the question's vector against each chunk's vector using cosine similarity, the cosine of the angle between them:
 
 $$\cos(q, d) = \frac{q \cdot d}{\|q\| \cdot \|d\|}$$
 
 This quantity is 1 when two vectors point in the same direction and 0 when they are unrelated, so a higher value indicates that a chunk is more likely to concern the same subject as the question. The system retains the $k$ highest-scoring chunks, inserts them into the prompt, and instructs the model to answer using only the provided context and to state explicitly when the answer is not present.
 
-In this basic form, the most important parameter is $k$, the number of chunks retrieved. If $k$ is too small, the passage containing the answer may fall just beyond the cutoff, leaving the model without the information it requires. If $k$ is too large, the prompt accumulates loosely related text that obscures the relevant passage and increases the likelihood that a small model produces a fluent but incorrect answer. We set $k = 4$. This single-pass procedure — embedding the query, retrieving the top four chunks, and generating once — constitutes Basic RAG, the baseline against which every subsequent refinement is measured.
+In this basic form, the most important parameter is $k$, the number of chunks retrieved. If $k$ is too small, the passage containing the answer may fall just beyond the cutoff, leaving the model without the information it requires. If $k$ is too large, the prompt accumulates loosely related text that obscures the relevant passage and increases the likelihood that a small model produces a fluent but incorrect answer. We set $k = 4$. This single-pass procedure (embedding the query, retrieving the top four chunks, and generating once) constitutes Basic RAG, the baseline against which every subsequent refinement is measured.
 
 ### 2.2 Corrective RAG
 
@@ -111,7 +111,7 @@ $$\mathrm{BM25}(q, d) = \sum_{t \in q} \mathrm{IDF}(t) \cdot \frac{f(t,d)\,(k_1 
 
 Here $f(t,d)$ is the frequency of term $t$ in chunk $d$, $IDF(t)$ is higher for rarer terms, $|d|$ is the chunk's length, $avgdl$ is the average chunk length, and $k_1$ and $b$ are small tuning constants. As a result, BM25 reliably locates the chunk that contains "Germany" or "plausible values," where dense search is least dependable.
 
-Hybrid retrieval performs both searches and combines their results, so that a chunk is retained if either method ranks it highly. We combine them using reciprocal rank fusion (RRF; Cormack et al., 2009), which disregards the raw scores — since a cosine similarity and a BM25 score are not on a common scale — and uses only the position of each chunk within each list:
+Hybrid retrieval performs both searches and combines their results, so that a chunk is retained if either method ranks it highly. We combine them using reciprocal rank fusion (RRF; Cormack et al., 2009), which disregards the raw scores (a cosine similarity and a BM25 score are not on a common scale) and uses only the position of each chunk within each list:
 
 $$\mathrm{RRF}(d) = \sum_{r} \frac{1}{c + \mathrm{rank}_r(d)}$$
 
@@ -123,7 +123,7 @@ The retrievers described above are fast because they process the question and ea
 
 A cross-encoder eliminates this approximation. Rather than encoding the two elements separately, it processes the question and a single candidate chunk jointly, allowing every term of the question to attend to every term of the chunk, and produces a single relevance score informed by both (Nogueira & Cho, 2019). It is considerably more accurate, but far too slow to apply across the entire index for every query.
 
-The combination of the first method's speed and the second's accuracy is achieved by applying them in sequence, which is the approach this report adopts. The fast retriever returns a broad set of candidates — in this case, the top 20 — and the slower but more accurate cross-encoder re-scores only those 20 and retains the best 4 for the generator. The expensive model therefore processes no more than a small number of chunks, so the additional cost is modest, while the chunk that genuinely answers the question is promoted into the few that the generator receives, even when it lay outside the initial top 4. §6.1 measures this effect and demonstrates that it is the single largest source of the quality gains reported here.
+The combination of the first method's speed and the second's accuracy is achieved by applying them in sequence, which is the approach this report adopts. The fast retriever returns a broad set of candidates (in this case, the top 20) and the slower but more accurate cross-encoder re-scores only those 20 and retains the best 4 for the generator. The expensive model therefore processes no more than a small number of chunks, so the additional cost is modest, while the chunk that genuinely answers the question is promoted into the few that the generator receives, even when it lay outside the initial top 4. §6.1 measures this effect and demonstrates that it is the single largest source of the quality gains reported here.
 
 ---
 
@@ -258,7 +258,7 @@ We chose DeepEval over RAGAS, which proved both slower and unreliable on a local
 
 ### 4.4 Evaluation Dataset Construction
 
-The evaluation set is 195 question–answer pairs annotated with explicit human/synthetic provenance and held in `datasets/revision/`. These 195 are the items from an initial 300-item pool that both pipelines could complete; the rest were set aside because the advanced pipeline's outputs exceeded the judge's token limit. We use this selection because the full 300-item pool has a train/evaluation leakage problem (§6.1.4) that makes its surplus items unsuitable as held-out data.
+The evaluation set is 195 question-answer pairs annotated with explicit human/synthetic provenance and held in `datasets/revision/`. These 195 are the items from an initial 300-item pool that both pipelines could complete; the rest were set aside because the advanced pipeline's outputs exceeded the judge's token limit. We use this selection because the full 300-item pool has a train/evaluation leakage problem (§6.1.4) that makes its surplus items unsuitable as held-out data.
 
 Of the 195 pairs, 123 are human-generated, authored by a domain expert, with each answer traceable to the source documents; these anchor the evaluation. The remaining 72 are synthetic, generated with a large model from passages in the corpus to broaden coverage. Because synthetic items may not reflect real user intent, we report results split by provenance throughout §5.2 and §5.3.
 
@@ -337,7 +337,7 @@ The generation result needs a careful reading. At face value the retrieval-only 
 
 ### 5.4 Locating the Performance Bottlenecks
 
-It is important to identify which stage of the advanced pipeline fails — decomposition, retrieval, reranking, or synthesis — rather than relying on competing explanations. The data localizes each loss to a specific, measured mechanism, and the conclusion is that the problem lies in retrieval and orchestration rather than in the small model's reasoning, since faithfulness is high everywhere.
+It is important to identify which stage of the advanced pipeline fails (decomposition, retrieval, reranking, or synthesis) rather than relying on competing explanations. The data localizes each loss to a specific, measured mechanism, and the conclusion is that the problem lies in retrieval and orchestration rather than in the small model's reasoning, since faithfulness is high everywhere.
 
 The first loss is in Advanced v1, where the grader degrades recall. Its `gemma3:1b` document grader activates on 87 of the 195 questions. Where it drops chunks, recall collapses to 0.486, against 0.819 when it keeps all four, and precision falls as well. A weak 1B model removes answer-bearing chunks and retains inferior ones, making it a net-negative filter.
 
@@ -359,13 +359,13 @@ The system could not reliably extract information from tables with nested layout
 
 ![Figure 11. Production UI overview.](figures/orig/orig_fig9_ui.png)
 
-*Figure 11. The IEA–PIRLS Document Search interface. The left sidebar offers a model-type toggle (open, local and private, versus closed, cloud API), a local Ollama model selector, a high-accuracy hybrid-plus-reranker retrieval switch, and a document-upload panel. The main pane shows the generated answer with its provenance metadata (model, retrieval mode, response time, and chunk count), a collapsible "Sources used" inspector, and a "Recent questions" history panel.*
+*Figure 11. The IEA-PIRLS Document Search interface. The left sidebar offers a model-type toggle (open, local and private, versus closed, cloud API), a local Ollama model selector, a high-accuracy hybrid-plus-reranker retrieval switch, and a document-upload panel. The main pane shows the generated answer with its provenance metadata (model, retrieval mode, response time, and chunk count), a collapsible "Sources used" inspector, and a "Recent questions" history panel.*
 
 ![Figure 12. Source-chunk inspector expanded.](figures/orig/orig_fig8_ui.png)
 
 *Figure 12. The expandable source-chunk inspector, showing the exact retrieved passages behind an answer. This directly addresses the survey's demand for verifiable, attributable answers, and each chunk can be traced back to its source document and page.*
 
-We developed a Streamlit web interface that allows staff to query the PIRLS corpus and view both the answer and the underlying source chunks. It provides the controls between the local, privacy-preserving model (llama3:8b via Ollama) and an optional cloud API, a toggle for hybrid-plus-reranker retrieval, and a document-upload panel for ad-hoc corpora. Every answer carries provenance metadata — model, retrieval mode, response time, chunk count — alongside an expandable panel showing the exact source passages. A query such as "What is PIRLS?" returns an answer in about 17 seconds on the local model, with its four source chunks one click away. Grounded answers together with visible sources make the system auditable and suitable for institutional use.
+We developed a Streamlit web interface that allows staff to query the PIRLS corpus and view both the answer and the underlying source chunks. It provides the controls between the local, privacy-preserving model (llama3:8b via Ollama) and an optional cloud API, a toggle for hybrid-plus-reranker retrieval, and a document-upload panel for ad-hoc corpora. Every answer carries provenance metadata (model, retrieval mode, response time, chunk count) alongside an expandable panel showing the exact source passages. A query such as "What is PIRLS?" returns an answer in about 17 seconds on the local model, with its four source chunks one click away. Grounded answers together with visible sources make the system auditable and suitable for institutional use.
 
 To make this concrete, the example below is one question from the evaluation set answered by the recommended configuration (Basic RAG with hybrid retrieval and bge reranking, local llama3:8b), reproduced verbatim from the run.
 
@@ -373,7 +373,7 @@ To make this concrete, the example below is one question from the evaluation set
 
 **Answer (llama3:8b).** _Achievement items in PIRLS 2021 assessments are arranged in blocks that are then assembled into student booklets containing different (but systematically overlapping) sets of item blocks. Statistical and psychometric methods are required to link these different booklets together so that student proficiency can be reported._
 
-**Top source chunk (one of the four shown to the user).** _"…these achievement items are arranged in blocks that are then assembled into student booklets containing different (but systematically overlapping) sets of item blocks…" — from the *Methods and Procedures* technical report (citing the PIRLS 2021 Assessment Design; Martin et al., 2019)._
+**Top source chunk (one of the four shown to the user).** _"…these achievement items are arranged in blocks that are then assembled into student booklets containing different (but systematically overlapping) sets of item blocks…", from the *Methods and Procedures* technical report (citing the PIRLS 2021 Assessment Design; Martin et al., 2019)._
 
 **Retrieval and timing.** Four chunks retrieved; answered in about 24 seconds on the workstation-class laptop. The judge scored the answer 1.00 on answer correctness and 1.00 on faithfulness, and every claim is traceable to the source chunk it came from. This is a methodological "how" question, the harder and under-sampled category (§4.4), yet the answer is concise and fully grounded in the retrieved source.
 
@@ -395,7 +395,7 @@ Retrieving the top 20 candidates and re-scoring them with a  cross-encoder to ke
 
 #### 6.1.2 Hybrid Retrieval
 
-Adding sparse BM25 retrieval, fused with the dense retriever through reciprocal rank fusion and then reranked, increases answer correctness further, from 0.625 to 0.689, and raises recall to 0.909, the highest of any run. Lexical BM25 captures exact terms, such as country names and program acronyms, that the dense encoder misses. This is the best open and local configuration, at 0.689, and it runs on the free local model. It exceeds even a closed model using plain reranking, which scores 0.652 — direct evidence that retrieval, not generator size, is the dominant lever.
+Adding sparse BM25 retrieval, fused with the dense retriever through reciprocal rank fusion and then reranked, increases answer correctness further, from 0.625 to 0.689, and raises recall to 0.909, the highest of any run. Lexical BM25 captures exact terms, such as country names and program acronyms, that the dense encoder misses. This is the best open and local configuration, at 0.689, and it runs on the free local model. It exceeds even a closed model using plain reranking, which scores 0.652. This is direct evidence that retrieval, not generator size, is the dominant lever.
 
 #### 6.1.3 Generator Strength: Open vs Closed
 
@@ -451,7 +451,7 @@ We recommend deploying Basic RAG with hybrid (BM25 plus dense) retrieval and cro
 
 *Figure 14. The recommended production pipeline: a single-pass (Basic) RAG pipeline with hybrid retrieval (BM25 + dense, fused by reciprocal rank fusion) and cross-encoder reranking, generating with a local llama3:8b model. The two highlighted retrieval stages supply the accuracy gains over dense-only retrieval (§6.1).*
 
-Figure 14 shows the pipeline. Each query runs through two retrievers in parallel: BM25 for exact terms such as country names and study acronyms, and a dense embedding model for semantic meaning. Their results are merged by reciprocal rank fusion into a 20-chunk candidate set, and a cross-encoder reranker re-scores those candidates to keep the best four. The four chunks are passed to a local llama3:8b generator, which returns the answer together with the source chunks behind it. The pipeline stays single-pass — no query decomposition and no document grading — so it keeps the Basic pipeline's low latency, while the two retrieval stages supply the accuracy gains documented in §6.1. Every stage runs on local hardware, so no query or document leaves the premises.
+Figure 14 shows the pipeline. Each query runs through two retrievers in parallel: BM25 for exact terms such as country names and study acronyms, and a dense embedding model for semantic meaning. Their results are merged by reciprocal rank fusion into a 20-chunk candidate set, and a cross-encoder reranker re-scores those candidates to keep the best four. The four chunks are passed to a local llama3:8b generator, which returns the answer together with the source chunks behind it. The pipeline stays single-pass (no query decomposition and no document grading), so it keeps the Basic pipeline's low latency, while the two retrieval stages supply the accuracy gains documented in §6.1. Every stage runs on local hardware, so no query or document leaves the premises.
 
 As §6.2 concluded, the agentic pipeline is not recommended for deployment. The closed gpt-5.4-mini model should be offered only as an optional higher-accuracy tier for non-sensitive queries.
 
@@ -551,7 +551,7 @@ Zheng, L., et al. (2024). *SGLang: Efficient execution of structured language mo
 
 ---
 
-## Appendix A — Full Experiment Matrix
+## Appendix A: Full Experiment Matrix
 
 All runs are n=195, judged by `gpt-oss-120b`. The best open/local configuration and the best overall configuration are in bold.
 
@@ -596,14 +596,14 @@ All runs are n=195, judged by `gpt-oss-120b`. The best open/local configuration 
 
 ---
 
-## Appendix B — Evaluation Results
+## Appendix B: Evaluation Results
 
-The complete evaluation results are provided as an accompanying spreadsheet, `revised_final_report_appendix_B.xlsx`. It has a Summary sheet with one row per run — generator, configuration, the five metrics, the human/synthetic answer-correctness split, and latency — and a per-run detail sheet giving the per-question scores behind each run. The underlying per-row CSVs are in the repository's `results/` directory. The generated answers and retrieved contexts behind these scores are provided separately in Appendix C.
+The complete evaluation results are provided as an accompanying spreadsheet, `revised_final_report_appendix_B.xlsx`. It has a Summary sheet with one row per run (generator, configuration, the five metrics, the human/synthetic answer-correctness split, and latency) and a per-run detail sheet giving the per-question scores behind each run. The underlying per-row CSVs are in the repository's `results/` directory. The generated answers and retrieved contexts behind these scores are provided separately in Appendix C.
 
 **Reproducibility.** The benchmark used the following components. Generators: `llama3:8b` (primary, local via Ollama), `deepseek-r1:8b` (local), and `gpt-5.4-mini` (closed, cloud); the agentic pipelines use `gemma3:1b` as the internal grader. Retrieval: `sentence-transformers/all-mpnet-base-v2` embeddings (768-dim) in a Chroma index, BM25 for sparse retrieval, reciprocal rank fusion, and a `bge-base` cross-encoder reranker. All quality metrics were scored by a single held-constant judge, `gpt-oss-120b`, through an OpenAI-compatible API, using DeepEval's reference-based contextual metrics and G-Eval answer correctness. The pipelines are built on LangChain, LangGraph, Chroma, and Ollama. The evaluation set is the 195-item revised dataset in `datasets/revision/`. The harness, dataset, and per-row results are held in the internal IEA project repository and are available to IEA staff on request, subject to data-governance approval.
 
 ---
 
-## Appendix C — Generated Answers and Retrieved Contexts
+## Appendix C: Generated Answers and Retrieved Contexts
 
-The per-question generated answers and the chunks retrieved for every run are provided as an accompanying spreadsheet, `revised_final_report_appendix_C.xlsx` — the qualitative companion to Appendix B, cross-referenced by (run, row_id). It contains an "All runs" sheet with one row per question per run (filterable by run and row_id, for comparing how different pipelines answered the same question) and one sheet per run, in the same order and with the same names as Appendix B's detail sheets. Each row gives the question, the gold reference answer and passage, the generated answer, and the retrieved chunks shown to the generator, together with the chunk count and latency. Two run types are special: closed-book runs use no retrieval, so their retrieved-context column reads "— (no retrieval)"; and the retrieval-only run returns the raw top-k chunks directly as the answer, with no generation step (§5.3).
+The per-question generated answers and the chunks retrieved for every run are provided as an accompanying spreadsheet, `revised_final_report_appendix_C.xlsx`, the qualitative companion to Appendix B, cross-referenced by (run, row_id). It contains an "All runs" sheet with one row per question per run (filterable by run and row_id, for comparing how different pipelines answered the same question) and one sheet per run, in the same order and with the same names as Appendix B's detail sheets. Each row gives the question, the gold reference answer and passage, the generated answer, and the retrieved chunks shown to the generator, together with the chunk count and latency. Two run types are special: closed-book runs use no retrieval, so their retrieved-context column reads "— (no retrieval)"; and the retrieval-only run returns the raw top-k chunks directly as the answer, with no generation step (§5.3).
